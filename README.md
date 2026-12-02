@@ -8,29 +8,29 @@ Maker's Key is a local-first password manager focused on security, data ownershi
 
 Its primary goal is to provide a secure way to store and manage sensitive credentials while offering something that many password managers treat as secondary: **complete, transparent version history of the entire vault**.
 
-Each vault is an independent, encrypted container. Its contents, including the complete Git repository used for versioning, are encrypted as a single unit.
+Each vault is designed as an independent, encrypted container. Its contents, including the complete Git repository used for versioning, are encrypted as a single unit.
 
-Maker's Key is designed around the following principles:
+Maker's Key is being developed around the following principles:
 
 - **Security first:** Sensitive data must remain encrypted at rest.
-- **Local-first:** The user owns their data and does not depend on third-party infrastructure.
+- **Local-first:** Users own their data and do not depend on third-party infrastructure.
 - **Cryptographic agility:** Encryption algorithms and unlocking mechanisms must be replaceable over time.
-- **Versioned storage:** Every meaningful change can be tracked, inspected, and reverted.
+- **Versioned storage:** Meaningful changes can be tracked, inspected, and reverted.
 - **Extensibility:** The architecture should support future synchronization, sharing, and additional credential types.
 - **Portability:** The core application should be reusable across desktop and mobile platforms.
 
-The initial implementation is intended as a standalone application with a local vault. Self-hosted synchronization and collaboration are planned as future capabilities.
+The initial implementation targets a standalone application with local vault storage. Self-hosted synchronization and collaboration are planned as future capabilities.
 
 ## 2. Core Features
 
 ### 2.1. Independent Vaults
 
-Maker's Key supports multiple independent vaults.
+Maker's Key is designed to support multiple independent vaults.
 
-Each vault has its own:
+Each vault will have its own:
 
 - Encryption configuration.
-- Data encryption key (DEK).
+- Data Encryption Key (DEK).
 - Unlocking methods.
 - Credential database.
 - Git repository and complete version history.
@@ -46,7 +46,7 @@ Cryptographic agility is one of the central design requirements.
 
 The encryption mechanism must not be permanently tied to a specific algorithm or unlocking method.
 
-Maker's Key should support:
+Maker's Key is designed to support:
 
 - Multiple encryption algorithms.
 - Versioned cryptographic configurations.
@@ -57,14 +57,14 @@ Maker's Key should support:
 
 Cryptographic configurations should use a controlled set of versioned cryptographic suites rather than allowing arbitrary algorithm combinations.
 
-The initial design should consider modern authenticated encryption algorithms such as:
+The initial design considers modern authenticated encryption algorithms such as:
 
 - XChaCha20-Poly1305.
 - AES-256-GCM.
 
-Key derivation for password-based unlocking should use Argon2id.
+Key derivation for password-based unlocking will use Argon2id.
 
-The architecture must distinguish between:
+The architecture distinguishes between:
 
 - Data encryption.
 - Key derivation.
@@ -73,11 +73,11 @@ The architecture must distinguish between:
 
 Changing an unlocking method should not require re-encrypting the entire vault.
 
-Changing the data encryption algorithm should require re-encrypting the entire vault, including its Git repository and history.
+Changing the data encryption algorithm will require re-encrypting the entire vault, including its Git repository and history.
 
 ### 2.3. Key Management and Unlocking Methods
 
-Each vault has a randomly generated Data Encryption Key (DEK).
+Each vault will have a randomly generated Data Encryption Key (DEK).
 
 The DEK is responsible for encrypting the complete vault container.
 
@@ -103,7 +103,7 @@ Planned unlocking methods:
 
 - Hardware-backed unlocking.
 - Investigation and implementation of FIDO2 PRF / hmac-secret capabilities.
-- The resulting secret material can be used to derive a key for DEK unwrapping.
+- Resulting secret material can be used to derive a key for DEK unwrapping.
 
 Ordinary WebAuthn authentication or signing alone must not be treated as a source of encryption key material.
 
@@ -121,9 +121,9 @@ Biometric authentication should generally authorize access to locally protected 
 
 ### 2.4. Git-Based Version History
 
-Git is used as the internal versioning engine.
+Git is planned as the internal versioning engine.
 
-Maker's Key should use `libgit2` through Rust bindings (`git2`) instead of implementing its own versioning system or depending on an external Git executable.
+Maker's Key will use `libgit2` through Rust bindings (`git2`) instead of implementing its own versioning system or depending on an external Git executable.
 
 The application will expose only the functionality required by the password manager.
 
@@ -138,7 +138,7 @@ Advanced Git functionality such as interactive rebasing, arbitrary branching, an
 
 The Git repository is an implementation detail and must be hidden behind an application-level history abstraction.
 
-The application should not depend directly on Git-specific concepts throughout its core domain logic.
+The application must not depend directly on Git-specific concepts throughout its core domain logic.
 
 #### Versioning Requirements
 
@@ -187,7 +187,7 @@ When a vault is unlocked:
 4. `libgit2` operates on the decrypted repository.
 5. Changes are committed and persisted through the encrypted storage layer.
 
-The initial implementation should prefer an in-memory repository rather than writing a plaintext repository to persistent storage.
+The initial implementation should prefer an in-memory repository rather than writing a plaintext repository to persistent storage. The feasibility and performance of this approach must be verified during implementation.
 
 When the vault is locked:
 
@@ -226,11 +226,33 @@ The implementation must account for platform-specific filesystem and atomic rena
 
 ## 3. Credential Management
 
-The initial credential model should be extensible and support multiple credential types.
+The credential model should be extensible and support multiple credential types.
 
-### Initial credential types
+### 3.1. Organization
+
+Vaults contain collections and entries.
+
+Collections are used to organize credentials in a hierarchy inspired by KeePassXC.
+
+The current domain model uses UUID-based identifiers and references between collections and entries.
+
+Collection hierarchy rules:
+
+- A vault can contain multiple root collections.
+- A root collection can contain child collections.
+- Maximum collection depth is two levels.
+- A child collection cannot have its own child collections.
+- Every entry must belong to an existing collection.
+
+The in-memory domain model currently stores collections and entries separately, using identifiers to maintain their relationships.
+
+This representation is intended to keep domain operations explicit and make future serialization and synchronization easier to evolve.
+
+### 3.2. Initial Credential Types
 
 #### Password Entries
+
+Planned fields:
 
 - Title / name.
 - Username.
@@ -240,7 +262,13 @@ The initial credential model should be extensible and support multiple credentia
 - Tags.
 - Creation and modification timestamps.
 
+The current implementation includes a basic `PasswordEntry` model with username, password, URL, and notes, together with entry metadata.
+
+Sensitive password values must not be exposed through debugging output.
+
 #### TOTP Entries
+
+Planned fields:
 
 - TOTP secret.
 - Issuer.
@@ -251,7 +279,7 @@ The initial credential model should be extensible and support multiple credentia
 
 TOTP secrets must be encrypted as part of the vault.
 
-### Future credential types
+### 3.3. Future Credential Types
 
 - Passkeys.
 - SSH keys.
@@ -268,25 +296,41 @@ Maker's Key should not assume that every passkey can be extracted and stored as 
 
 ## 4. Architecture
 
-The project should be designed as a modular Rust application.
+The project is organized as a modular Rust workspace.
 
-The following components represent logical boundaries, not necessarily separate Cargo crates from day one.
+The current workspace contains the following crates:
 
-### Proposed modules
-
-| Module | Responsibility |
+| Crate | Responsibility |
 |---|---|
-| `vault-core` | Vault lifecycle and domain logic |
-| `vault-storage` | Container format and persistent storage |
-| `vault-history` | Version history abstraction |
-| `crypto-engine` | Encryption algorithms and cryptographic suites |
-| `key-manager` | DEK management and key wrapping |
-| `unlock-providers` | Password, OpenPGP, FIDO2 and future unlock methods |
-| `entry-model` | Credential and entry data structures |
-| `sync-engine` | Future synchronization and conflict handling |
-| `maker-cli` | Initial user interface |
+| `makers-key-core` | Vault domain model and business logic |
+| `makers-key-crypto` | Cryptographic operations and key management |
+| `makers-key-storage` | Container format and persistent storage |
+| `makers-key-history` | Version history abstraction and Git backend |
+| `makers-key-cli` | Command-line interface |
 
-### History Abstraction
+The crates are separate architectural boundaries. Their implementation will evolve incrementally.
+
+### 4.1. Domain Core
+
+`makers-key-core` contains the domain model and business rules.
+
+It should remain independent of:
+
+- Git implementation details.
+- Cryptographic algorithms.
+- Persistent storage format.
+- User interface.
+
+The core is responsible for concepts such as:
+
+- Vaults.
+- Collections.
+- Entries.
+- Credential types.
+- Domain validation.
+- Domain-level operations.
+
+### 4.2. History Abstraction
 
 The history implementation must be independent of the application domain model.
 
@@ -302,11 +346,26 @@ The initial backend will use `libgit2`.
 
 Alternative storage or versioning backends should remain possible without requiring changes to the vault's core business logic.
 
-### Storage Abstraction
+### 4.3. Storage Abstraction
 
 The storage layer should separate the logical vault representation from its physical container format.
 
 This will make it possible to introduce different storage implementations in the future, including local files and remote storage.
+
+### 4.4. Cryptography and Key Management
+
+Cryptographic operations should be isolated from the domain model and storage implementation.
+
+The architecture should distinguish:
+
+- Data encryption.
+- Key derivation.
+- Key wrapping.
+- Unlock providers.
+- Cryptographic suite definitions.
+- DEK lifecycle management.
+
+This separation will allow cryptographic algorithms and unlocking mechanisms to evolve independently.
 
 ## 5. Synchronization and Self-Hosting
 
@@ -339,7 +398,7 @@ Future synchronization capabilities may include:
 
 The initial synchronization model should prioritize correctness and data integrity over automatic conflict resolution.
 
-### Future Collaboration
+### 5.1. Future Collaboration
 
 Sharing individual entries or vaults will require additional application-level mechanisms:
 
@@ -410,7 +469,7 @@ Planned platforms:
 - Android.
 - iOS.
 
-The initial development target will be desktop.
+The current development environment targets Linux, specifically NixOS.
 
 Mobile support will require platform-specific integration for:
 
@@ -424,11 +483,79 @@ Mobile support will require platform-specific integration for:
 
 The core vault format and cryptographic logic should remain platform-independent wherever possible.
 
-## 9. MVP Scope
+## 9. Development Environment
+
+The project uses Rust Edition 2024 and Cargo workspaces.
+
+The development environment is managed through Nix Flakes.
+
+The current development shell provides:
+
+- `rustc`
+- `cargo`
+- `rustfmt`
+- `clippy`
+- `rust-analyzer`
+- `pkg-config`
+- `git`
+
+The Rust toolchain is provided by Nixpkgs rather than managed separately through `rustup`.
+
+The CLI is based on `clap`.
+
+### 9.1. Workspace Structure
+
+```text
+Maker-s-Key/
+├── Cargo.toml
+├── Cargo.lock
+├── flake.nix
+├── flake.lock
+└── crates/
+    ├── makers-key-core/
+    ├── makers-key-crypto/
+    ├── makers-key-storage/
+    ├── makers-key-history/
+    └── makers-key-cli/
+```
+
+### 9.2. Development Commands
+
+Enter the development environment:
+
+```bash
+nix develop
+```
+
+Format the workspace:
+
+```bash
+cargo fmt --all
+```
+
+Run tests for the domain core:
+
+```bash
+cargo test -p makers-key-core
+```
+
+Run all workspace tests:
+
+```bash
+cargo test --workspace
+```
+
+Run Clippy across the workspace:
+
+```bash
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+```
+
+## 10. MVP Scope
 
 The initial MVP should focus on a reliable local password manager rather than attempting to implement every planned feature.
 
-### Included in MVP
+### 10.1. MVP Goals
 
 - Independent local vaults.
 - Single-file encrypted vault container.
@@ -443,12 +570,13 @@ The initial MVP should focus on a reliable local password manager rather than at
 - Restoring previous versions.
 - Password entries.
 - TOTP entries.
+- Collection-based organization.
 - Atomic container persistence.
 - Explicit vault locking.
 - Basic memory protection.
 - CLI interface.
 
-### Planned after MVP
+### 10.2. Planned After MVP
 
 - OpenPGP unlocking.
 - FIDO2 / YubiKey unlocking.
@@ -463,7 +591,7 @@ The initial MVP should focus on a reliable local password manager rather than at
 
 The architecture should anticipate these capabilities without requiring their implementation in the first release.
 
-## 10. Development Philosophy
+## 11. Development Philosophy
 
 Maker's Key is also intended as a learning project focused on Rust and security engineering.
 
@@ -483,7 +611,7 @@ Security-critical functionality should favor established, maintained cryptograph
 
 The project should evolve incrementally, with each milestone producing a usable and testable result.
 
-## 11. Non-Goals
+## 12. Non-Goals
 
 The following are explicitly outside the initial project scope:
 
@@ -497,9 +625,129 @@ The following are explicitly outside the initial project scope:
 - Automatically resolving every possible synchronization conflict.
 - Assuming that all passkeys are exportable.
 
-## 12. Design Philosophy
+## 13. Current Implementation Status
 
-Maker's Key should be a password manager where the user retains control over both their credentials and their data.
+Maker's Key is in the early implementation stage.
+
+The project workspace and initial domain model have been created.
+
+### 13.1. Implemented
+
+#### Development Environment
+
+- Rust Edition 2024.
+- Cargo workspace.
+- Nix Flake development environment.
+- CLI crate using `clap`.
+- Formatting and linting configuration.
+
+#### Domain Core (`makers-key-core`)
+
+- `VaultId`, `CollectionId`, and `EntryId` based on UUID v4.
+- Basic `Vault` model.
+- Collection model with parent-child relationships.
+- Maximum collection depth validation.
+- Entry metadata model.
+- Password entry model.
+- Entry content abstraction.
+- Required collection assignment for entries.
+- Adding and removing password entries.
+- Domain validation and error handling.
+- Password redaction in `Debug` output.
+
+The collection deletion policy is to reject deletion when a collection is not empty. Entries and child collections must be handled explicitly before the parent collection can be removed.
+
+### 13.2. Current Quality Checks
+
+The current domain core has passed its initial unit tests.
+
+The workspace has also passed formatting and Clippy checks with warnings treated as errors.
+
+```bash
+cargo fmt --all
+cargo test -p makers-key-core
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+```
+
+These checks validate the implemented Rust code. They do not yet validate the complete vault lifecycle, encryption, persistence, or Git integration.
+
+### 13.3. Not Yet Implemented
+
+The following components are currently architectural plans rather than working functionality:
+
+- Vault container format.
+- Data encryption.
+- Argon2id key derivation.
+- DEK generation and wrapping.
+- Unlocking providers.
+- Persistent storage implementation.
+- Git history backend.
+- Encrypted repository persistence.
+- Serialization and deserialization.
+- TOTP entries.
+- Vault locking and memory protection.
+- Synchronization.
+
+## 14. Development Roadmap
+
+The project will evolve incrementally.
+
+### Phase 1 — Domain Model
+
+- Complete vault domain operations.
+- Collection lifecycle and validation.
+- Entry lifecycle and validation.
+- Entry updates and collection moves.
+- Serialization model.
+- Domain unit tests.
+
+### Phase 2 — History Layer
+
+- Define `HistoryStore`.
+- Integrate `git2`.
+- Implement bare repository handling.
+- Commit creation.
+- History browsing.
+- Restore previous states.
+
+### Phase 3 — Storage Layer
+
+- Define the vault container format.
+- Implement serialization and deserialization.
+- Implement encrypted container persistence.
+- Add integrity verification.
+- Add crash-safe and atomic updates.
+
+### Phase 4 — Cryptographic Layer
+
+- Implement DEK generation.
+- Integrate authenticated encryption.
+- Implement Argon2id.
+- Implement master-password-based DEK wrapping.
+- Add cryptographic suite versioning.
+- Implement vault unlock and lock lifecycle.
+
+### Phase 5 — CLI Integration
+
+- Vault creation.
+- Vault unlocking.
+- Collection management.
+- Password entry management.
+- History browsing and restore.
+- Vault locking.
+
+### Phase 6 — Extended Features
+
+- TOTP support.
+- Additional unlocking methods.
+- Recovery keys.
+- Cryptographic migration.
+- Desktop interface.
+- Synchronization.
+
+## 15. Design Philosophy
+
+Maker's Key should be a password manager where users retain control over both their credentials and their data.
 
 The encrypted vault is the primary security boundary. Git provides a reliable mechanism for versioning and restoring the complete vault, while the cryptographic layer protects the entire repository.
 
@@ -507,6 +755,10 @@ The long-term goal is a portable, extensible, local-first credential manager tha
 
 ---
 
-**Project status:** Architecture and requirements design.
+**Project status:** Early implementation.
 
-**Implementation status:** Not started.
+**Current milestone:** Domain model and workspace foundation.
+
+**Implementation language:** Rust (Edition 2024).
+
+**Development environment:** NixOS / Nix Flakes.
