@@ -6,3 +6,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+makers-key-core = { path = "../makers-key-core" }
+serde_json.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

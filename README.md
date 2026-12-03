@@ -10,7 +10,9 @@ Its primary goal is to provide a secure way to store and manage sensitive creden
 
 Each vault is designed as an independent, encrypted container. Its contents, including the complete Git repository used for versioning, are encrypted as a single unit.
 
-Maker's Key is being developed around the following principles:
+The project is being developed incrementally. Its current implementation includes a domain model, versioned serialization, a filesystem storage layer, a repository abstraction, and an initial authenticated encryption implementation. The complete encrypted vault lifecycle and Git integration are still under development.
+
+Maker's Key is built around the following principles:
 
 - **Security first:** Sensitive data must remain encrypted at rest.
 - **Local-first:** Users own their data and do not depend on third-party infrastructure.
@@ -21,7 +23,7 @@ Maker's Key is being developed around the following principles:
 
 The initial implementation targets a standalone application with local vault storage. Self-hosted synchronization and collaboration are planned as future capabilities.
 
-## 2. Core Features
+## 2. Core Features and Design
 
 ### 2.1. Independent Vaults
 
@@ -40,6 +42,8 @@ Vaults must be fully independent. Compromise or modification of one vault should
 
 A vault is intended to be represented by a single portable container file.
 
+The current implementation already includes UUID-based vault identifiers and filesystem storage that uses one `.vault` file per vault. The complete encrypted container format is not yet implemented.
+
 ### 2.2. Cryptographic Agility
 
 Cryptographic agility is one of the central design requirements.
@@ -57,12 +61,15 @@ Maker's Key is designed to support:
 
 Cryptographic configurations should use a controlled set of versioned cryptographic suites rather than allowing arbitrary algorithm combinations.
 
-The initial design considers modern authenticated encryption algorithms such as:
+The initial data encryption implementation uses:
 
 - XChaCha20-Poly1305.
+
+Other candidates include:
+
 - AES-256-GCM.
 
-Key derivation for password-based unlocking will use Argon2id.
+Password-based key derivation is planned to use Argon2id.
 
 The architecture distinguishes between:
 
@@ -75,15 +82,17 @@ Changing an unlocking method should not require re-encrypting the entire vault.
 
 Changing the data encryption algorithm will require re-encrypting the entire vault, including its Git repository and history.
 
+The current crypto crate provides an initial authenticated encryption implementation. Cryptographic suite negotiation, password-based key derivation, DEK wrapping, and migration workflows are not yet implemented.
+
 ### 2.3. Key Management and Unlocking Methods
 
-Each vault will have a randomly generated Data Encryption Key (DEK).
+Each vault is intended to have a randomly generated Data Encryption Key (DEK).
 
 The DEK is responsible for encrypting the complete vault container.
 
-Unlocking methods do not directly encrypt vault contents. Instead, they independently protect the DEK using envelope encryption.
+Unlocking methods will not directly encrypt vault contents. Instead, they will independently protect the DEK using envelope encryption.
 
-This allows a vault to support multiple unlocking methods simultaneously.
+This design allows a vault to support multiple unlocking methods simultaneously.
 
 Planned unlocking methods:
 
@@ -119,6 +128,8 @@ The architecture should support:
 
 Biometric authentication should generally authorize access to locally protected key material rather than act as a universal encryption key.
 
+**Current implementation:** The crypto crate provides a `VaultKey` abstraction and XChaCha20-Poly1305 encryption and decryption. This is the initial data encryption layer, not a complete DEK management or unlocking system. Argon2id, key wrappers, and unlock providers remain planned work.
+
 ### 2.4. Git-Based Version History
 
 Git is planned as the internal versioning engine.
@@ -151,6 +162,8 @@ The application must not depend directly on Git-specific concepts throughout its
 
 The Git repository is part of the vault, not an external storage directory.
 
+**Current implementation:** The `makers-key-history` crate is part of the workspace, but the history abstraction and Git backend have not yet been implemented.
+
 ### 2.5. Whole-Vault Encryption
 
 The complete Git repository must be encrypted together with the rest of the vault.
@@ -174,6 +187,8 @@ Git must never receive plaintext credentials from the persistent storage layer.
 The container may contain a minimal unencrypted header required to identify its format, cryptographic suite, and available key-wrapping mechanisms.
 
 All sensitive repository contents must remain encrypted.
+
+The current XChaCha20-Poly1305 implementation can encrypt and decrypt arbitrary byte payloads. It has not yet been integrated into the storage repository, and the complete encrypted container format remains future work.
 
 ### 2.6. Runtime Storage and Memory Handling
 
@@ -207,6 +222,8 @@ Memory protection should include:
 
 Memory zeroization and locking are best-effort protections and must not be presented as absolute guarantees.
 
+The current crypto implementation uses `zeroize` for the vault key buffer. Complete plaintext lifecycle management, memory locking, and vault locking are not yet implemented.
+
 ### 2.7. Atomic Persistence
 
 Vault persistence must be resilient to crashes, power loss, and interrupted operations.
@@ -223,6 +240,10 @@ The storage layer should support transactional updates:
 6. Preserve recovery options for interrupted writes.
 
 The implementation must account for platform-specific filesystem and atomic rename behavior.
+
+**Current implementation:** `FileSystemVaultStorage` already uses a temporary file in the destination directory, synchronizes the written file, and renames it into place. On Unix, it also applies restrictive file permissions and synchronizes the parent directory.
+
+This provides a foundation for safer persistence, but the complete encrypted-container transaction and recovery workflow are not yet implemented. Atomic rename and filesystem synchronization guarantees are platform- and filesystem-dependent.
 
 ## 3. Credential Management
 
@@ -244,15 +265,19 @@ Collection hierarchy rules:
 - A child collection cannot have its own child collections.
 - Every entry must belong to an existing collection.
 
-The in-memory domain model currently stores collections and entries separately, using identifiers to maintain their relationships.
+The in-memory domain model stores collections and entries separately, using identifiers to maintain their relationships.
 
-This representation is intended to keep domain operations explicit and make future serialization and synchronization easier to evolve.
+This representation keeps domain operations explicit and makes future serialization and synchronization easier to evolve.
+
+The current implementation includes collection creation, renaming, removal, parent-child validation, and entry assignment and movement.
+
+Removing a collection that still contains entries or child collections is rejected. Those objects must be handled explicitly before the parent collection can be removed.
 
 ### 3.2. Initial Credential Types
 
 #### Password Entries
 
-Planned fields:
+The current password entry model includes:
 
 - Title / name.
 - Username.
@@ -260,11 +285,24 @@ Planned fields:
 - Website / URL.
 - Notes.
 - Tags.
-- Creation and modification timestamps.
 
-The current implementation includes a basic `PasswordEntry` model with username, password, URL, and notes, together with entry metadata.
+Entry metadata is stored separately from credential-specific content.
 
-Sensitive password values must not be exposed through debugging output.
+The current implementation provides:
+
+- Password entry creation.
+- Metadata validation.
+- URL validation.
+- Tag validation and normalization.
+- Entry renaming.
+- Metadata updates.
+- Password data updates.
+- Entry movement between collections.
+- Entry removal.
+
+Sensitive password values are not exposed through debugging output.
+
+Creation and modification timestamps are not yet part of the current domain model.
 
 #### TOTP Entries
 
@@ -278,6 +316,8 @@ Planned fields:
 - Time period.
 
 TOTP secrets must be encrypted as part of the vault.
+
+TOTP support has not yet been implemented.
 
 ### 3.3. Future Credential Types
 
@@ -300,13 +340,13 @@ The project is organized as a modular Rust workspace.
 
 The current workspace contains the following crates:
 
-| Crate | Responsibility |
-|---|---|
-| `makers-key-core` | Vault domain model and business logic |
-| `makers-key-crypto` | Cryptographic operations and key management |
-| `makers-key-storage` | Container format and persistent storage |
-| `makers-key-history` | Version history abstraction and Git backend |
-| `makers-key-cli` | Command-line interface |
+| Crate | Responsibility | Current status |
+|---|---|---|
+| `makers-key-core` | Vault domain model, validation, DTO serialization | Implemented foundation |
+| `makers-key-crypto` | Authenticated encryption and key handling | Initial implementation |
+| `makers-key-storage` | Filesystem storage, codecs, repository | Implemented foundation |
+| `makers-key-history` | Version history abstraction and Git backend | Planned |
+| `makers-key-cli` | Command-line interface | Initial skeleton |
 
 The crates are separate architectural boundaries. Their implementation will evolve incrementally.
 
@@ -330,6 +370,19 @@ The core is responsible for concepts such as:
 - Domain validation.
 - Domain-level operations.
 
+The current implementation also contains a versioned DTO-based persistence representation.
+
+The domain core provides:
+
+- `Vault::to_dto()` for serialization.
+- `Vault::from_dto()` for validated reconstruction.
+- `VAULT_SCHEMA_VERSION` for schema versioning.
+- Explicit persistence errors for malformed or inconsistent data.
+
+The serialization layer uses separate borrowed and owned DTO representations. This allows serialization without requiring a second owned copy of all credential strings, while deserialization reconstructs and validates the domain model.
+
+Reconstruction validates schema compatibility, identifier uniqueness, collection relationships, hierarchy depth, entry references, and credential fields.
+
 ### 4.2. History Abstraction
 
 The history implementation must be independent of the application domain model.
@@ -346,11 +399,56 @@ The initial backend will use `libgit2`.
 
 Alternative storage or versioning backends should remain possible without requiring changes to the vault's core business logic.
 
+The intended Git repository model is a bare repository without a conventional working tree.
+
+Git hooks, external filters, submodules, and unnecessary mechanisms that could execute external programs should be avoided or disabled.
+
 ### 4.3. Storage Abstraction
 
-The storage layer should separate the logical vault representation from its physical container format.
+The storage layer separates the logical vault representation from its physical container format.
 
-This will make it possible to introduce different storage implementations in the future, including local files and remote storage.
+The current implementation provides three main abstractions:
+
+#### `VaultStorage`
+
+An interface for storing opaque byte payloads.
+
+It does not interpret the contents of the payload.
+
+#### `VaultCodec`
+
+An interface responsible for converting a domain vault into bytes and reconstructing it from bytes.
+
+The current development codec is `PlaintextJsonVaultCodec`.
+
+It uses the core DTO representation and JSON serialization. This codec is intended for development and testing only because it does not encrypt sensitive data.
+
+#### `VaultRepository`
+
+A composition of a storage backend and a codec.
+
+It provides operations for:
+
+- Saving a vault.
+- Loading a vault.
+- Deleting a vault.
+- Listing available vault identifiers.
+
+The repository also checks that the identifier stored in the decoded vault matches the requested identifier.
+
+#### `FileSystemVaultStorage`
+
+The current filesystem backend:
+
+- Stores one `.vault` file per vault.
+- Uses UUID-based filenames.
+- Supports listing, reading, writing, and deletion.
+- Writes through a temporary file in the same directory.
+- Synchronizes file contents before replacement.
+- Applies restrictive permissions on Unix.
+- Synchronizes the parent directory after relevant operations on Unix.
+
+The current storage implementation is a foundation, not yet the final encrypted vault storage solution.
 
 ### 4.4. Cryptography and Key Management
 
@@ -365,7 +463,30 @@ The architecture should distinguish:
 - Cryptographic suite definitions.
 - DEK lifecycle management.
 
-This separation will allow cryptographic algorithms and unlocking mechanisms to evolve independently.
+The current crypto crate provides:
+
+- `VaultKey`, a 256-bit vault key abstraction.
+- Cryptographically secure key generation.
+- XChaCha20-Poly1305 encryption and decryption.
+- Random 192-bit nonces.
+- Authenticated format header data.
+- Basic payload format and version validation.
+- Zeroization of the owned key buffer.
+
+The current implementation does not yet provide:
+
+- Argon2id.
+- Password-based unlocking.
+- DEK wrapping.
+- Multiple unlock providers.
+- Cryptographic suite negotiation.
+- Complete encrypted container integration.
+
+### 4.5. CLI
+
+The `makers-key-cli` crate uses `clap` for command-line argument parsing.
+
+The current CLI is an initial skeleton. Vault management commands and integration with the domain, storage, and cryptographic layers remain future work.
 
 ## 5. Synchronization and Self-Hosting
 
@@ -413,7 +534,7 @@ Git may provide the underlying version storage and transport, but it must not be
 
 ## 6. Cryptographic Migration
 
-Cryptographic migration is a first-class feature.
+Cryptographic migration is a first-class design requirement.
 
 A migration between data encryption algorithms should:
 
@@ -432,6 +553,8 @@ Changing the data encryption algorithm must not alter Git commit history or the 
 A separate history purge mechanism may be introduced in the future for permanently removing historical sensitive data.
 
 Re-encryption cannot revoke access to previously obtained copies of ciphertext.
+
+None of these migration workflows is implemented yet.
 
 ## 7. Security Principles
 
@@ -456,6 +579,12 @@ Maker's Key should follow these principles:
 The project should explicitly document its threat model and security limitations.
 
 In particular, an attacker with control over the application process while a vault is unlocked may be able to access plaintext data. Maker's Key cannot guarantee protection against a fully compromised operating system or malicious software running with equivalent privileges.
+
+The current implementation uses established Rust libraries for authenticated encryption and key zeroization rather than implementing cryptographic primitives from scratch.
+
+The current development JSON codec stores data in plaintext and must not be used for real credentials.
+
+The project does not yet provide a complete secure vault lifecycle. Until encrypted container integration is complete, the implemented storage and codec components should be treated as development infrastructure rather than a production-ready password storage solution.
 
 ## 8. Platform Support
 
@@ -539,6 +668,12 @@ Run tests for the domain core:
 cargo test -p makers-key-core
 ```
 
+Run tests for the storage layer:
+
+```bash
+cargo test -p makers-key-storage
+```
+
 Run all workspace tests:
 
 ```bash
@@ -611,6 +746,8 @@ Security-critical functionality should favor established, maintained cryptograph
 
 The project should evolve incrementally, with each milestone producing a usable and testable result.
 
+Implementation status should be documented honestly. Architectural intentions must not be presented as implemented security guarantees.
+
 ## 12. Non-Goals
 
 The following are explicitly outside the initial project scope:
@@ -629,21 +766,23 @@ The following are explicitly outside the initial project scope:
 
 Maker's Key is in the early implementation stage.
 
-The project workspace and initial domain model have been created.
+The project has moved beyond the initial workspace and domain model foundation. It now includes a validated domain model, versioned DTO serialization, a filesystem storage layer, a repository abstraction, and an initial authenticated encryption implementation.
+
+The complete vault lifecycle is not yet implemented.
 
 ### 13.1. Implemented
 
 #### Development Environment
 
 - Rust Edition 2024.
-- Cargo workspace.
+- Cargo workspace with resolver version 3.
 - Nix Flake development environment.
 - CLI crate using `clap`.
 - Formatting and linting configuration.
 
 #### Domain Core (`makers-key-core`)
 
-- `VaultId`, `CollectionId`, and `EntryId` based on UUID v4.
+- `VaultId`, `CollectionId`, and `EntryId` based on UUID.
 - Basic `Vault` model.
 - Collection model with parent-child relationships.
 - Maximum collection depth validation.
@@ -652,56 +791,193 @@ The project workspace and initial domain model have been created.
 - Entry content abstraction.
 - Required collection assignment for entries.
 - Adding and removing password entries.
+- Entry renaming and metadata updates.
+- Password data updates.
+- Moving entries between collections.
 - Domain validation and error handling.
 - Password redaction in `Debug` output.
+- Collection deletion protection when a collection is not empty.
 
-The collection deletion policy is to reject deletion when a collection is not empty. Entries and child collections must be handled explicitly before the parent collection can be removed.
+#### Serialization (`makers-key-core`)
+
+- Versioned vault schema.
+- `VAULT_SCHEMA_VERSION`.
+- Borrowed DTO representation for serialization.
+- Owned DTO representation for deserialization.
+- `Vault::to_dto()`.
+- `Vault::from_dto()`.
+- Deterministic ordering during serialization.
+- Validation of deserialized data.
+- Handling of duplicate identifiers.
+- Validation of collection references and hierarchy.
+- Validation of entry references and credential fields.
+- Serialization and deserialization tests.
+
+#### Storage (`makers-key-storage`)
+
+- `VaultStorage` abstraction.
+- `FileSystemVaultStorage`.
+- One `.vault` file per vault.
+- UUID-based filenames.
+- Listing, reading, writing, and deletion.
+- Temporary-file-based writes.
+- File synchronization before replacement.
+- Restrictive Unix file permissions.
+- Parent directory synchronization on Unix.
+- `VaultCodec` abstraction.
+- `PlaintextJsonVaultCodec` for development and testing.
+- `VaultRepository` composition of storage and codec.
+- Vault identifier consistency check during loading.
+- Storage and repository tests.
+
+**Security note:** `PlaintextJsonVaultCodec` does not encrypt vault contents. It is a development codec and must not be used to persist real credentials.
+
+#### Cryptography (`makers-key-crypto`)
+
+- `VaultKey` abstraction.
+- 256-bit vault key generation using a cryptographically secure random source.
+- XChaCha20-Poly1305 authenticated encryption.
+- Random 24-byte nonces.
+- Authenticated format header data.
+- Basic payload format and version validation.
+- Key buffer zeroization through `zeroize`.
+- Redacted key debugging output.
+- Initial encryption and decryption tests.
+
+This is the initial data encryption layer. It is not yet a complete DEK lifecycle, envelope encryption, or password-based unlocking implementation.
 
 ### 13.2. Current Quality Checks
 
-The current domain core has passed its initial unit tests.
+At the last confirmed baseline, the domain core and storage layer passed their tests:
 
-The workspace has also passed formatting and Clippy checks with warnings treated as errors.
+- 39 domain core tests.
+- 11 storage tests.
+- 50 tests in total.
+
+Formatting and Clippy also passed for that baseline with warnings treated as errors.
+
+A subsequent crypto integration introduced a missing `serde` feature in the workspace `uuid` dependency. The required dependency configuration is:
+
+```toml
+uuid = { version = "1", features = ["v4", "serde"] }
+```
+
+The complete workspace checks must be rerun after applying this correction.
+
+Recommended verification commands:
 
 ```bash
 cargo fmt --all
-cargo test -p makers-key-core
+cargo test --workspace
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
-These checks validate the implemented Rust code. They do not yet validate the complete vault lifecycle, encryption, persistence, or Git integration.
+These checks validate the implemented Rust components. They do not yet validate the complete vault lifecycle, encrypted persistence, or Git integration.
 
 ### 13.3. Not Yet Implemented
 
-The following components are currently architectural plans rather than working functionality:
+The following components are still architectural plans or incomplete integration work:
 
-- Vault container format.
-- Data encryption.
+#### Container and Persistence
+
+- Complete encrypted vault container format.
+- Integration of encryption with `VaultRepository`.
+- Encrypted persistent payloads.
+- Complete container integrity verification.
+- Container migration.
+- Full recovery workflow for interrupted writes.
+
+#### Key Management
+
 - Argon2id key derivation.
-- DEK generation and wrapping.
-- Unlocking providers.
-- Persistent storage implementation.
-- Git history backend.
-- Encrypted repository persistence.
-- Serialization and deserialization.
+- Master-password-based unlocking.
+- DEK wrapping and unwrapping.
+- Multiple simultaneous unlocking methods.
+- OpenPGP unlocking.
+- FIDO2 / YubiKey unlocking.
+- Recovery keys.
+
+#### History
+
+- `HistoryStore` abstraction.
+- Bare Git repository integration.
+- `git2` backend.
+- Commit creation.
+- History browsing.
+- Restore operations.
+- Diff support.
+
+#### Vault Lifecycle
+
+- Complete create, unlock, save, and lock workflow.
+- In-memory repository integration.
+- Plaintext lifecycle management.
+- Automatic locking.
+- Memory locking and core dump restrictions.
+
+#### Credential Features
+
 - TOTP entries.
-- Vault locking and memory protection.
+- Additional credential types.
+- Creation and modification timestamps.
+
+#### Application Features
+
+- Functional vault management CLI.
+- Desktop interface.
 - Synchronization.
+- Sharing and collaboration.
 
 ## 14. Development Roadmap
 
 The project will evolve incrementally.
 
-### Phase 1 — Domain Model
+### Phase 1 — Domain Model and Serialization
 
 - Complete vault domain operations.
 - Collection lifecycle and validation.
 - Entry lifecycle and validation.
 - Entry updates and collection moves.
-- Serialization model.
+- Versioned DTO serialization.
 - Domain unit tests.
 
-### Phase 2 — History Layer
+**Status:** Initial implementation completed.
+
+### Phase 2 — Storage Foundation
+
+- Define `VaultStorage`.
+- Implement filesystem storage.
+- Define `VaultCodec`.
+- Implement development JSON codec.
+- Implement `VaultRepository`.
+- Add safe temporary-file-based persistence.
+- Add storage tests.
+
+**Status:** Initial implementation completed. Encrypted container integration remains outstanding.
+
+### Phase 3 — Cryptographic Foundation
+
+- Implement vault key abstraction.
+- Implement authenticated encryption.
+- Implement secure key generation.
+- Introduce key zeroization.
+- Define encrypted payload format.
+- Add cryptographic tests.
+
+**Status:** Initial implementation present. Full workspace verification and integration remain outstanding.
+
+### Phase 4 — Encrypted Container and Key Management
+
+- Define the complete vault container format.
+- Integrate crypto with storage.
+- Implement DEK lifecycle.
+- Implement Argon2id.
+- Implement master-password-based DEK wrapping.
+- Add cryptographic suite versioning.
+- Implement vault unlock and lock lifecycle.
+- Verify encrypted persistence.
+
+### Phase 5 — History Layer
 
 - Define `HistoryStore`.
 - Integrate `git2`.
@@ -709,25 +985,9 @@ The project will evolve incrementally.
 - Commit creation.
 - History browsing.
 - Restore previous states.
+- Integrate repository history with encrypted container persistence.
 
-### Phase 3 — Storage Layer
-
-- Define the vault container format.
-- Implement serialization and deserialization.
-- Implement encrypted container persistence.
-- Add integrity verification.
-- Add crash-safe and atomic updates.
-
-### Phase 4 — Cryptographic Layer
-
-- Implement DEK generation.
-- Integrate authenticated encryption.
-- Implement Argon2id.
-- Implement master-password-based DEK wrapping.
-- Add cryptographic suite versioning.
-- Implement vault unlock and lock lifecycle.
-
-### Phase 5 — CLI Integration
+### Phase 6 — CLI Integration
 
 - Vault creation.
 - Vault unlocking.
@@ -736,7 +996,7 @@ The project will evolve incrementally.
 - History browsing and restore.
 - Vault locking.
 
-### Phase 6 — Extended Features
+### Phase 7 — Extended Features
 
 - TOTP support.
 - Additional unlocking methods.
@@ -753,11 +1013,13 @@ The encrypted vault is the primary security boundary. Git provides a reliable me
 
 The long-term goal is a portable, extensible, local-first credential manager that can evolve alongside cryptographic standards without sacrificing user ownership or historical data.
 
+The project is being developed from the foundations upward: explicit domain rules, validated serialization, isolated storage, established cryptographic primitives, and eventually a complete encrypted vault lifecycle.
+
 ---
 
 **Project status:** Early implementation.
 
-**Current milestone:** Domain model and workspace foundation.
+**Current milestone:** Domain model, versioned serialization, storage foundation, and initial authenticated encryption.
 
 **Implementation language:** Rust (Edition 2024).
 
